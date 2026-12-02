@@ -111,13 +111,13 @@ class AdminStatsTest extends TestCase
             ->assertJsonPath('appointments.online_share', 50)
             ->assertJsonPath('appointments.recent_total', 4)
             ->assertJsonPath('appointments.sources', [
-                ['source' => 'online', 'count' => 2, 'share' => 50],
-                ['source' => 'whatsapp', 'count' => 1, 'share' => 25],
-                ['source' => 'instagram', 'count' => 0, 'share' => 0],
-                ['source' => 'facebook', 'count' => 0, 'share' => 0],
-                ['source' => 'tiktok', 'count' => 0, 'share' => 0],
-                ['source' => 'phone', 'count' => 1, 'share' => 25],
-                ['source' => 'walk_in', 'count' => 0, 'share' => 0],
+                ['source' => 'online', 'label' => 'En ligne', 'count' => 2, 'share' => 50],
+                ['source' => 'whatsapp', 'label' => 'WhatsApp', 'count' => 1, 'share' => 25],
+                ['source' => 'instagram', 'label' => 'Instagram', 'count' => 0, 'share' => 0],
+                ['source' => 'facebook', 'label' => 'Facebook', 'count' => 0, 'share' => 0],
+                ['source' => 'tiktok', 'label' => 'TikTok', 'count' => 0, 'share' => 0],
+                ['source' => 'phone', 'label' => 'Téléphone', 'count' => 1, 'share' => 25],
+                ['source' => 'walk_in', 'label' => 'Sur place', 'count' => 0, 'share' => 0],
             ]);
     }
 

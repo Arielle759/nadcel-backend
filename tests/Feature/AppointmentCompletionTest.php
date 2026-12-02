@@ -66,11 +66,13 @@ class AppointmentCompletionTest extends TestCase
             ->assertOk()
             ->assertJsonPath('status', 'completed')
             ->assertJsonPath('payment_status', 'paid')
-            ->assertJsonPath('payment_method', 'wave');
+            ->assertJsonPath('payments.0.method.code', 'wave')
+            ->assertJsonPath('payments.0.status', 'valid');
 
         $fresh = $appointment->fresh();
         $this->assertEquals(18000, $fresh->amount_paid);
-        $this->assertNotNull($fresh->paid_at);
+        $this->assertSame(1, $fresh->payments()->count());
+        $this->assertNotNull($fresh->payments()->first()->paid_at);
     }
 
     public function test_future_appointment_cannot_be_closed(): void

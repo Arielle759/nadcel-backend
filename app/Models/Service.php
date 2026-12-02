@@ -47,6 +47,7 @@ class Service extends Model
     use HasFactory, SoftDeletes;
     protected $fillable = [
         'salon_id',
+        'catalog_service_id',
         'name',
         'description',
         'price',
@@ -61,6 +62,91 @@ class Service extends Model
         'is_active' => 'boolean',
     ];
 
+    // Cette table est l'offre d'un salon (classe d'association SalonService) :
+    // le nom et la catégorie viennent du catalogue commun. Ils restent lisibles
+    // et modifiables comme avant (name, category), le catalogue est mis à jour
+    // ou retrouvé automatiquement à l'enregistrement.
+    protected $with = ['catalogService'];
+
+    protected $appends = ['name', 'category'];
+
+    protected $hidden = ['catalogService'];
+
+    /** @var array{name?: string, category?: string} */
+    private array $pendingCatalog = [];
+
+    protected static function booted(): void
+    {
+        static::saving(function (self $service) {
+            if ($service->pendingCatalog === [] && $service->catalog_service_id) {
+                return;
+            }
+            $name = $service->pendingCatalog['name'] ?? $service->catalogService?->name;
+            $category = $service->pendingCatalog['category'] ?? $service->catalogService?->category;
+            if ($name === null) {
+                return;
+            }
+            $entry = CatalogService::resolve($name, $category);
+            $service->catalog_service_id = $entry->id;
+            $service->setRelation('catalogService', $entry);
+            $service->pendingCatalog = [];
+        });
+    }
+
+    public function setNameAttribute(string $value): void
+    {
+        $this->pendingCatalog['name'] = $value;
+        $this->syncCatalog();
+    }
+
+    public function setCategoryAttribute(string $value): void
+    {
+        $this->pendingCatalog['category'] = $value;
+        $this->syncCatalog();
+    }
+
+    /**
+     * Rattache l'offre au service du catalogue dès que le nom est connu (sans
+     * attendre l'enregistrement, pour fonctionner aussi quand les événements
+     * de modèle sont coupés, comme dans les seeders). La catégorie appartient
+     * au catalogue : elle ne sert qu'à créer une entrée qui n'existe pas encore.
+     */
+    private function syncCatalog(): void
+    {
+        $name = $this->pendingCatalog['name'] ?? $this->catalogService?->name;
+        if ($name === null) {
+            return;
+        }
+
+        $entry = CatalogService::where('name_key', CatalogService::keyFor($name))->first();
+        if ($entry === null) {
+            $category = $this->pendingCatalog['category'] ?? $this->catalogService?->category;
+            if ($category === null) {
+                return; // la catégorie arrive juste après (ordre des champs)
+            }
+            $entry = CatalogService::resolve($name, $category);
+        }
+
+        $this->attributes['catalog_service_id'] = $entry->id;
+        $this->setRelation('catalogService', $entry);
+        $this->pendingCatalog = [];
+    }
+
+    public function getNameAttribute(): ?string
+    {
+        return $this->pendingCatalog['name'] ?? $this->catalogService?->name;
+    }
+
+    public function getCategoryAttribute(): ?string
+    {
+        return $this->pendingCatalog['category'] ?? $this->catalogService?->category;
+    }
+
+    public function catalogService(): BelongsTo
+    {
+        return $this->belongsTo(CatalogService::class);
+    }
+
     // Relations
     public function salon(): BelongsTo
     {
@@ -70,7 +156,10 @@ class Service extends Model
     /** @return BelongsToMany<Employee, $this> */
     public function employees(): BelongsToMany
     {
-        return $this->belongsToMany(Employee::class, 'employee_service');
+        return $this->belongsToMany(Employee::class, 'employee_salon_service')
+            ->using(EmployeeSalonService::class)
+            ->withPivot('id', 'salon_id')
+            ->withTimestamps();
     }
 
     public function appointments(): HasMany

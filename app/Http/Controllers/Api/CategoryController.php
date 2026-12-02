@@ -14,13 +14,19 @@ class CategoryController extends Controller
 {
     public function __invoke(): JsonResponse
     {
+        // La catégorie vient du catalogue commun des services.
         $categories = Service::query()
-            ->where('is_active', true)
-            ->whereIn('salon_id', Salon::public()->select('id'))
-            ->selectRaw('category, COUNT(DISTINCT salon_id) as salons_count')
-            ->groupBy('category')
+            ->withoutGlobalScopes()
+            ->setEagerLoads([])
+            ->join('catalog_services', 'catalog_services.id', '=', 'services.catalog_service_id')
+            ->where('services.is_active', true)
+            ->whereNull('services.deleted_at')
+            ->whereIn('services.salon_id', Salon::public()->select('id'))
+            ->selectRaw('catalog_services.category as category, COUNT(DISTINCT services.salon_id) as salons_count')
+            ->groupBy('catalog_services.category')
             ->orderByDesc('salons_count')
-            ->orderBy('category')
+            ->orderBy('catalog_services.category')
+            ->toBase()
             ->get()
             ->map(fn ($row) => ['name' => $row->category, 'salons_count' => (int) $row->salons_count]);
 

@@ -18,6 +18,8 @@ class User extends Authenticatable implements JWTSubject
         'name',
         'email',
         'phone',
+        'gender',
+        'birth_date',
         'password',
     ];
 
@@ -30,6 +32,7 @@ class User extends Authenticatable implements JWTSubject
     {
         return [
             'email_verified_at' => 'datetime',
+            'birth_date' => 'date:Y-m-d',
             'password' => 'hashed',
             'suspended_at' => 'datetime',
         ];

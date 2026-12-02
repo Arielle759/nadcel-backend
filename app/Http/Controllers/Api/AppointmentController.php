@@ -15,6 +15,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use App\Http\Controllers\Controller;
 
@@ -37,7 +38,7 @@ class AppointmentController extends Controller
         ]);
 
         $user = $request->user();
-        $query = Appointment::with('salon', 'service', 'employee:id,salon_id,name', 'client', 'review');
+        $query = Appointment::with('salon', 'service', 'employee:id,salon_id,name', 'client', 'review', 'payments.method');
 
         if ($user->hasRole('admin')) {
             // pas de filtre, voit tout
@@ -124,7 +125,9 @@ class AppointmentController extends Controller
             'scheduled_at' => 'required|date|after:now',
             'client_name'  => 'required|string|max:120',
             'client_phone' => ['required', 'string', 'max:30', 'regex:/^[0-9+ ().-]{7,30}$/'],
-            'source'       => 'required|string|in:'.implode(',', Appointment::OFFLINE_SOURCES),
+            // Canal actif autre que la réservation en ligne (table channels,
+            // tenue à jour par l'administrateur).
+            'source'       => ['required', 'string', Rule::exists('channels', 'code')->where('is_active', true)->where('is_online', false)],
             'notes'        => 'nullable|string|max:500',
         ]);
 
@@ -233,7 +236,7 @@ class AppointmentController extends Controller
     public function show(Request $request, Appointment $appointment)
     {
         $this->authorize('view', $appointment);
-        $appointment->load('salon', 'service', 'employee', 'review');
+        $appointment->load('salon', 'service', 'employee', 'review', 'payments.method');
         return response()->json($appointment);
     }
 
@@ -324,33 +327,28 @@ class AppointmentController extends Controller
         return response()->json($appointment->load('employee'));
     }
 
-    public function pay(Request $request, Appointment $appointment)
-    {
-        $appointment = DB::transaction(function () use ($appointment) {
-            $locked = Appointment::lockForUpdate()->findOrFail($appointment->id);
-            $this->authorize('pay', $locked);
-            if (in_array($locked->status, ['cancelled', 'no_show'], true)) {
-                throw ValidationException::withMessages(['status' => ['Cannot pay a cancelled appointment.']]);
-            }
-            if ($locked->payment_status !== 'paid') {
-                $locked->update(['payment_status' => 'paid']);
-            }
-            return $locked;
-        }, attempts: 3);
-        return response()->json($appointment->load('salon', 'service', 'employee', 'client'));
-    }
-
     // PATCH /appointments/{id}/complete
     // Clôture d'un rendez-vous réalisé : le client est venu, le gérant note en une seule
     // action le montant réellement encaissé sur place et le moyen de paiement utilisé.
     public function complete(Request $request, Appointment $appointment)
     {
+        // Un ou plusieurs paiements à la clôture (par exemple espèces + Wave) :
+        // soit la liste « payments », soit un seul montant et un seul mode.
+        // Un montant de 0 (prestation offerte) clôture sans paiement.
         $validated = $request->validate([
-            'amount_paid'    => 'required|numeric|min:0|max:10000000',
-            'payment_method' => 'required|string|in:'.implode(',', Appointment::PAYMENT_METHODS),
+            'payments'                  => 'sometimes|array|min:1|max:5',
+            'payments.*.amount'         => PaymentController::rules('payments.*.')['payments.*.amount'],
+            'payments.*.payment_method' => PaymentController::rules('payments.*.')['payments.*.payment_method'],
+            'amount_paid'               => 'required_without:payments|numeric|min:0|max:10000000',
+            'payment_method'            => ['required_without:payments', 'string', Rule::exists('payment_methods', 'code')->where('is_active', true)],
         ]);
+        $payments = $validated['payments'] ?? (
+            (float) $validated['amount_paid'] > 0
+                ? [['amount' => $validated['amount_paid'], 'payment_method' => $validated['payment_method']]]
+                : []
+        );
 
-        $appointment = DB::transaction(function () use ($appointment, $validated) {
+        $appointment = DB::transaction(function () use ($appointment, $payments, $request) {
             $locked = Appointment::lockForUpdate()->findOrFail($appointment->id);
             $this->authorize('pay', $locked);
 
@@ -369,17 +367,15 @@ class AppointmentController extends Controller
                 ]);
             }
 
-            $locked->update([
-                'status'         => 'completed',
-                'payment_status' => 'paid',
-                'amount_paid'    => $validated['amount_paid'],
-                'payment_method' => $validated['payment_method'],
-                'paid_at'        => now(),
-            ]);
+            $locked->update(['status' => 'completed']);
+            foreach ($payments as $payment) {
+                PaymentController::record($locked, (float) $payment['amount'], $payment['payment_method'], $request->user()->id);
+            }
+            $locked->refreshPaymentTotals();
 
             return $locked;
         }, attempts: 3);
 
-        return response()->json($appointment->load('salon', 'service', 'employee', 'client'));
+        return response()->json($appointment->load('salon', 'service', 'employee', 'client', 'payments.method'));
     }
 }

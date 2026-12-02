@@ -32,7 +32,7 @@ class SalonController extends Controller
                         ->orWhereRaw('LOWER(address) LIKE ?', ["%{$term}%"])
                         ->orWhereHas('services', function ($sq) use ($term) {
                             $sq->where('is_active', true)
-                                ->where(function ($sq2) use ($term) {
+                                ->whereHas('catalogService', function ($sq2) use ($term) {
                                     $sq2->whereRaw('LOWER(category) LIKE ?', ["%{$term}%"])
                                         ->orWhereRaw('LOWER(name) LIKE ?', ["%{$term}%"]);
                                 });
@@ -41,7 +41,7 @@ class SalonController extends Controller
             })
             ->withCount('reviews')
             ->withAvg('reviews', 'rating')
-            ->with(['manager:id,name', 'services' => fn ($q) => $q->where('is_active', true)->select('id', 'salon_id', 'category')])
+            ->with(['manager:id,name', 'services' => fn ($q) => $q->where('is_active', true)->select('id', 'salon_id', 'catalog_service_id')])
             ->paginate($validated['per_page'] ?? 10);
 
         $salons->getCollection()->transform(function (Salon $salon) {

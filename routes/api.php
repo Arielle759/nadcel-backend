@@ -54,6 +54,9 @@ Route::post('/auth/register', function (Request $request) {
         // Toute inscription crée un compte client. Le rôle gérant s'obtient
         // uniquement quand l'administrateur valide une demande de partenariat.
         'role'     => 'sometimes|string|in:client',
+        // Facultatifs : statistiques de fréquentation (femmes / hommes, âge).
+        'gender'     => 'sometimes|nullable|string|in:femme,homme',
+        'birth_date' => 'sometimes|nullable|date|before:today|after:1900-01-01',
     ]);
 
     return \Illuminate\Support\Facades\DB::transaction(function () use ($validated) {
@@ -61,6 +64,8 @@ Route::post('/auth/register', function (Request $request) {
         'name'     => $validated['name'],
         'email'    => $validated['email'],
         'password' => Hash::make($validated['password']),
+        'gender'     => $validated['gender'] ?? null,
+        'birth_date' => $validated['birth_date'] ?? null,
     ]);
 
     $user->assignRole('client');
@@ -114,8 +119,17 @@ Route::middleware(['auth:api', 'active'])->group(function () {
     Route::apiResource('appointments', Api\AppointmentController::class)
         ->except(['destroy'])
         ->middlewareFor('store', 'throttle:10,1');
-    Route::patch('appointments/{appointment}/pay', [Api\AppointmentController::class, 'pay']);
     Route::patch('appointments/{appointment}/complete', [Api\AppointmentController::class, 'complete']);
+    // Paiements d'un rendez-vous : plusieurs paiements possibles, annulation
+    // d'un paiement saisi par erreur (jamais de suppression).
+    Route::get('appointments/{appointment}/payments', [Api\PaymentController::class, 'index']);
+    Route::post('appointments/{appointment}/payments', [Api\PaymentController::class, 'store'])->middleware('throttle:60,1');
+    Route::patch('payments/{payment}/cancel', [Api\PaymentController::class, 'cancel']);
+    // Listes actives pour les formulaires : canaux de réservation, modes de
+    // paiement et catalogue commun des services.
+    Route::get('channels', [Api\ChannelController::class, 'index']);
+    Route::get('payment-methods', [Api\PaymentMethodController::class, 'index']);
+    Route::get('catalog-services', [Api\ServiceController::class, 'catalog']);
     Route::apiResource('reviews', Api\ReviewController::class);
 
     Route::middleware('role:gerant')->prefix('manager')->group(function () {
@@ -142,6 +156,15 @@ Route::middleware(['auth:api', 'active'])->group(function () {
         Route::patch('salons/{salon}/reject', [Api\AdminController::class, 'rejectSalon']);
         Route::patch('salons/{salon}/suspend', [Api\AdminController::class, 'suspendSalon']);
         Route::patch('salons/{salon}/reactivate', [Api\AdminController::class, 'reactivateSalon']);
+        // Canaux de réservation et modes de paiement : consulter, ajouter,
+        // modifier, désactiver, réactiver (jamais supprimer).
+        foreach (['channels' => Api\ChannelController::class, 'payment-methods' => Api\PaymentMethodController::class] as $uri => $controller) {
+            Route::get($uri, [$controller, 'adminIndex']);
+            Route::post($uri, [$controller, 'store']);
+            Route::patch($uri.'/{id}', [$controller, 'update'])->whereNumber('id');
+            Route::patch($uri.'/{id}/deactivate', [$controller, 'deactivate'])->whereNumber('id');
+            Route::patch($uri.'/{id}/activate', [$controller, 'activate'])->whereNumber('id');
+        }
         // Pas de suppression : un salon se suspend (ses données et son historique
         // sont conservés) et un avis authentique n'est jamais retiré par la plateforme.
     });

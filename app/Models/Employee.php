@@ -69,7 +69,10 @@ class Employee extends Model
     /** @return BelongsToMany<Service, $this> */
     public function services(): BelongsToMany
     {
-        return $this->belongsToMany(Service::class, 'employee_service');
+        return $this->belongsToMany(Service::class, 'employee_salon_service')
+            ->using(EmployeeSalonService::class)
+            ->withPivot('id', 'salon_id')
+            ->withTimestamps();
     }
 
     public function appointments(): HasMany

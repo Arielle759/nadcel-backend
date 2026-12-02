@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Mail\PartnerRequestApproved;
 use App\Mail\PartnerRequestRejected;
 use App\Models\Appointment;
+use App\Models\Channel;
 use App\Models\Review;
 use App\Models\Salon;
 use App\Models\User;
@@ -158,15 +159,17 @@ class AdminController extends Controller
         $recent = Appointment::where('scheduled_at', '>=', $last30)->where('scheduled_at', '<=', $now);
         $recentTotal = (clone $recent)->count();
         $recentCancelled = (clone $recent)->where('status', 'cancelled')->count();
-        $recentOnline = (clone $recent)->where('source', 'online')->count();
+        $channels = Channel::orderBy('id')->get();
+        $recentOnline = (clone $recent)->whereIn('channel_id', $channels->where('is_online', true)->pluck('id'))->count();
 
-        // Détail par canal (en ligne, réseaux, téléphone, sur place), toujours dans le même ordre.
-        $bySource = (clone $recent)->selectRaw('source, COUNT(*) as total')->groupBy('source')->pluck('total', 'source');
-        $sources = array_map(fn (string $source) => [
-            'source' => $source,
-            'count'  => (int) ($bySource[$source] ?? 0),
-            'share'  => $recentTotal > 0 ? round(($bySource[$source] ?? 0) / $recentTotal * 100, 1) : 0,
-        ], Appointment::SOURCES);
+        // Détail par canal (table channels), toujours dans le même ordre.
+        $byChannel = (clone $recent)->reorder()->selectRaw('channel_id, COUNT(*) as total')->groupBy('channel_id')->pluck('total', 'channel_id');
+        $sources = $channels->map(fn (Channel $channel) => [
+            'source' => $channel->code,
+            'label'  => $channel->name,
+            'count'  => (int) ($byChannel[$channel->id] ?? 0),
+            'share'  => $recentTotal > 0 ? round(($byChannel[$channel->id] ?? 0) / $recentTotal * 100, 1) : 0,
+        ])->values()->all();
 
         return response()->json([
             'salons' => $salons,
@@ -204,7 +207,7 @@ class AdminController extends Controller
     // Derniers rendez-vous enregistrés sur la plateforme (en ligne ou saisis par un salon).
     private function recentAppointments(): array
     {
-        return Appointment::with(['salon:id,name', 'service:id,name'])
+        return Appointment::with(['salon:id,name', 'service:id,catalog_service_id'])
             ->latest('created_at')
             ->latest('id')
             ->limit(6)

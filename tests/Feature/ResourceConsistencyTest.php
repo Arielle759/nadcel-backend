@@ -74,7 +74,7 @@ class ResourceConsistencyTest extends TestCase
         ]);
 
         $response->assertStatus(422)->assertJsonValidationErrors('service_ids');
-        $this->assertDatabaseMissing('employee_service', [
+        $this->assertDatabaseMissing('employee_salon_service', [
             'employee_id' => $employee->id,
             'service_id' => $otherService->id,
         ]);

@@ -144,7 +144,7 @@ class ManagerController extends Controller
         $active = fn () => Appointment::whereIn('salon_id', $salonIds)->where('status', '!=', 'cancelled');
 
         $list = $active()
-            ->with(['service:id,name', 'client:id,name', 'employee:id,name'])
+            ->with(['service:id,catalog_service_id', 'client:id,name', 'employee:id,name'])
             ->whereBetween('scheduled_at', [$start, $start->copy()->endOfDay()])
             ->orderBy('scheduled_at')
             ->limit(6)
@@ -179,7 +179,7 @@ class ManagerController extends Controller
 
     private function nextAppointment(Collection $salonIds): ?array
     {
-        $next = Appointment::with(['service:id,name', 'salon:id,name', 'client:id,name'])
+        $next = Appointment::with(['service:id,catalog_service_id', 'salon:id,name', 'client:id,name'])
             ->whereIn('salon_id', $salonIds)
             ->whereIn('status', ['pending', 'confirmed'])
             ->where('scheduled_at', '>=', now())

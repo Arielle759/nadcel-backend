@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
@@ -75,6 +76,7 @@ class Appointment extends Model
         'client_name',
         'client_phone',
         'source',
+        'channel_id',
         'salon_id',
         'service_id',
         'employee_id',
@@ -85,21 +87,40 @@ class Appointment extends Model
         'notes',
         'payment_status',
         'amount_paid',
-        'payment_method',
-        'paid_at',
         'reminder_sent_at',
         'cancelled_late',
         'no_show_detected_at',
         'arrived_at',
     ];
 
-    /** Moyens de paiement utilisés sur place. */
-    const PAYMENT_METHODS = ['especes', 'wave', 'orange_money'];
+    // Le canal de réservation (en ligne, WhatsApp, téléphone, sur place…) est
+    // une table gérée par l'administrateur. « source » reste le code du canal
+    // dans l'API, pour que le frontend n'ait pas à changer.
+    protected $with = ['channel'];
 
-    // Canal de réservation : en ligne par la cliente, ou saisi par le salon
-    // (message WhatsApp, Instagram, Facebook ou TikTok, appel, cliente venue au salon).
-    const SOURCES = ['online', 'whatsapp', 'instagram', 'facebook', 'tiktok', 'phone', 'walk_in'];
-    const OFFLINE_SOURCES = ['whatsapp', 'instagram', 'facebook', 'tiktok', 'phone', 'walk_in'];
+    protected $appends = ['source'];
+
+    protected $hidden = ['channel'];
+
+    // Sans canal précisé, la réservation est en ligne. Rempli juste avant
+    // l'insertion (les seeders coupent les événements de modèle).
+    protected function performInsert(\Illuminate\Database\Eloquent\Builder $query)
+    {
+        $this->attributes['channel_id'] ??= Channel::idFor(Channel::ONLINE);
+
+        return parent::performInsert($query);
+    }
+
+    public function setSourceAttribute(?string $code): void
+    {
+        $this->attributes['channel_id'] = $code === null ? null : Channel::idFor($code);
+        $this->unsetRelation('channel');
+    }
+
+    public function getSourceAttribute(): ?string
+    {
+        return $this->channel?->code;
+    }
 
     /** Nom à afficher : celui du compte client, sinon celui saisi par le salon. */
     public function clientDisplayName(): string
@@ -141,7 +162,6 @@ class Appointment extends Model
         'scheduled_at' => 'datetime',
         'price' => 'decimal:2',
         'amount_paid' => 'decimal:2',
-        'paid_at' => 'datetime',
         'reminder_sent_at' => 'datetime',
         'cancelled_late' => 'boolean',
         'no_show_detected_at' => 'datetime',
@@ -152,6 +172,22 @@ class Appointment extends Model
     public function collectedAmount(): float
     {
         return (float) ($this->amount_paid ?? $this->price);
+    }
+
+    /**
+     * Recalcule le montant payé (somme des paiements valides) et l'état du
+     * règlement. Ces deux colonnes sont des valeurs calculées, gardées sur le
+     * rendez-vous pour les statistiques ; la source de vérité est payments.
+     */
+    public function refreshPaymentTotals(): void
+    {
+        $total = (float) $this->payments()->where('status', Payment::VALID)->sum('amount');
+        $count = $this->payments()->where('status', Payment::VALID)->count();
+
+        $this->forceFill([
+            'amount_paid'    => $count > 0 ? $total : null,
+            'payment_status' => $count > 0 ? 'paid' : 'unpaid',
+        ])->save();
     }
 
     // Relations
@@ -178,5 +214,15 @@ class Appointment extends Model
     public function review(): HasOne
     {
         return $this->hasOne(Review::class);
+    }
+
+    public function channel(): BelongsTo
+    {
+        return $this->belongsTo(Channel::class);
+    }
+
+    public function payments(): HasMany
+    {
+        return $this->hasMany(Payment::class);
     }
 }

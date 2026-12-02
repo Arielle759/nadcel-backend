@@ -74,7 +74,7 @@ class ReviewController extends Controller
             'page' => 'sometimes|integer|min:1',
         ]);
 
-        $page = Review::with('client:id,name', 'appointment:id,service_id', 'appointment.service:id,name')
+        $page = Review::with('client:id,name', 'appointment:id,service_id', 'appointment.service:id,catalog_service_id')
             ->where('salon_id', $salon->id)
             ->latest()
             ->latest('id')

@@ -3,6 +3,9 @@
 namespace App\Services;
 
 use App\Models\Appointment;
+use App\Models\Channel;
+use App\Models\Payment;
+use App\Models\PaymentMethod;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
@@ -48,8 +51,8 @@ class ManagerActivityStatsService
             ->whereIn('salon_id', $salonIds)
             ->where('status', 'completed')
             ->whereBetween('scheduled_at', [$loadFrom, $end])
-            ->with(['service:id,name', 'employee:id,name', 'client:id,name,phone'])
-            ->get(['id', 'client_id', 'client_name', 'client_phone', 'source', 'service_id', 'employee_id', 'scheduled_at', 'price', 'amount_paid', 'payment_method']);
+            ->with(['service:id,catalog_service_id', 'employee:id,name', 'client:id,name,phone', 'payments' => fn ($q) => $q->where('status', Payment::VALID)->with('method:id,code,name')])
+            ->get(['id', 'client_id', 'client_name', 'client_phone', 'channel_id', 'service_id', 'employee_id', 'scheduled_at', 'price', 'amount_paid']);
 
         $current = $appointments->filter(fn (Appointment $a) => $a->scheduled_at->between($start, $end));
         $previous = $appointments->filter(
@@ -277,11 +280,12 @@ class ManagerActivityStatsService
     {
         $total = $current->count();
 
-        return collect(Appointment::SOURCES)
-            ->map(function (string $source) use ($current, $total) {
-                $count = $current->where('source', $source)->count();
+        return Channel::orderBy('id')->get()
+            ->map(function (Channel $channel) use ($current, $total) {
+                $count = $current->where('channel_id', $channel->id)->count();
                 return [
-                    'source' => $source,
+                    'source' => $channel->code,
+                    'label'  => $channel->name,
                     'count'  => $count,
                     'share'  => $total > 0 ? round($count / $total * 100, 1) : 0.0,
                 ];
@@ -362,16 +366,20 @@ class ManagerActivityStatsService
      */
     private function paymentMethods(Collection $current): array
     {
-        $total = $this->revenue($current);
+        // Un rendez-vous peut avoir plusieurs paiements : on additionne les
+        // paiements valides de chaque mode.
+        $payments = $current->flatMap(fn (Appointment $a) => $a->payments);
+        $total = (float) $payments->sum('amount');
 
-        return collect(Appointment::PAYMENT_METHODS)
-            ->map(function (string $method) use ($current, $total) {
-                $group = $current->where('payment_method', $method);
-                $amount = $this->revenue($group);
+        return PaymentMethod::orderBy('id')->get()
+            ->map(function (PaymentMethod $method) use ($payments, $total) {
+                $group = $payments->where('payment_method_id', $method->id);
+                $amount = (float) $group->sum('amount');
 
                 return [
-                    'method' => $method,
-                    'count'  => $group->count(),
+                    'method' => $method->code,
+                    'label'  => $method->name,
+                    'count'  => $group->pluck('appointment_id')->unique()->count(),
                     'amount' => round($amount, 2),
                     'share'  => $total > 0 ? round($amount / $total * 100, 1) : 0.0,
                 ];

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Models\CatalogService;
 use App\Models\Service;
 use App\Models\Salon;
 use Illuminate\Http\Request;
@@ -36,10 +37,26 @@ class ServiceController extends Controller
             ->with('salon')
             ->withCount(['employees' => fn ($e) => $e->where('employees.is_active', true)])
             ->orderByDesc('is_active')
-            ->orderBy('name')
+            ->orderBy(CatalogService::select('name')->whereColumn('catalog_services.id', 'services.catalog_service_id'))
             ->paginate($validated['per_page'] ?? 10);
 
         return response()->json($services);
+    }
+
+    // GET /api/catalog-services - Catalogue commun des services, pour proposer
+    // au gérant un nom déjà utilisé par d'autres salons (évite les doublons).
+    public function catalog(Request $request)
+    {
+        $validated = $request->validate(['q' => 'sometimes|nullable|string|max:100']);
+        $term = mb_strtolower(trim($validated['q'] ?? ''));
+
+        return response()->json(
+            CatalogService::query()
+                ->when($term !== '', fn ($q) => $q->where('name_key', 'like', '%'.$term.'%'))
+                ->orderBy('name')
+                ->limit(50)
+                ->get(['id', 'name', 'category'])
+        );
     }
 
     // POST /api/services - Créer un service

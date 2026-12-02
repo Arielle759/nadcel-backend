@@ -26,6 +26,9 @@ class ProfileController extends Controller
             'name'  => 'required|string|max:255',
             // Chiffres, espaces, +, tirets et points : formats usuels au Sénégal.
             'phone' => ['nullable', 'string', 'max:30', 'regex:/^\+?[0-9 .\-]{7,20}$/'],
+            // Facultatifs : statistiques de fréquentation des salons (femmes / hommes, âge).
+            'gender'     => 'sometimes|nullable|string|in:femme,homme',
+            'birth_date' => 'sometimes|nullable|date|before:today|after:1900-01-01',
         ], [
             'phone.regex' => 'Le numéro de téléphone n\'est pas valide.',
         ]);

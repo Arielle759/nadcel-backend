@@ -41,7 +41,7 @@ class SearchSuggestionController extends Controller
         $serviceNames = Service::query()
             ->where('is_active', true)
             ->whereIn('salon_id', $salons->pluck('id'))
-            ->get(['name', 'category'])
+            ->get(['id', 'catalog_service_id'])
             ->flatMap(fn (Service $s) => [$s->name, $s->category])
             ->filter()
             ->map(fn ($v) => trim($v))
