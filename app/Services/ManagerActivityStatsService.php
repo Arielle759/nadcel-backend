@@ -51,7 +51,7 @@ class ManagerActivityStatsService
             ->whereIn('salon_id', $salonIds)
             ->where('status', 'completed')
             ->whereBetween('scheduled_at', [$loadFrom, $end])
-            ->with(['service:id,catalog_service_id', 'employee:id,name', 'client:id,name,phone', 'payments' => fn ($q) => $q->where('status', Payment::VALID)->with('method:id,code,name')])
+            ->with(['service:id,catalog_service_id', 'employee:id,name', 'client:id,name,phone,gender,birth_date', 'payments' => fn ($q) => $q->where('status', Payment::VALID)->with('method:id,code,name')])
             ->get(['id', 'client_id', 'client_name', 'client_phone', 'channel_id', 'service_id', 'employee_id', 'scheduled_at', 'price', 'amount_paid']);
 
         $current = $appointments->filter(fn (Appointment $a) => $a->scheduled_at->between($start, $end));
@@ -84,6 +84,7 @@ class ManagerActivityStatsService
             'top_clients'  => $this->topClients($current),
             'payment_methods' => $this->paymentMethods($current),
             'sources'      => $this->sources($current),
+            'audience'     => $this->audience($current, $now),
             'forecast'     => $this->forecast($monthly, $now),
         ];
     }
@@ -268,6 +269,70 @@ class ManagerActivityStatsService
             ->take($limit)
             ->values()
             ->all();
+    }
+
+    /** Tranches d'âge affichées au gérant : [libellé, âge minimum, âge maximum]. */
+    private const AGE_GROUPS = [
+        ['Moins de 18 ans', 0, 17],
+        ['18-24 ans', 18, 24],
+        ['25-34 ans', 25, 34],
+        ['35-44 ans', 35, 44],
+        ['45-54 ans', 45, 54],
+        ['55 ans et plus', 55, 200],
+    ];
+
+    /**
+     * Profil de la clientèle sur la période : répartition par sexe et par tranche
+     * d'âge des clientes ayant un compte, avec la prestation la plus demandée par
+     * chaque groupe. Ces deux informations sont facultatives à l'inscription :
+     * les clientes qui ne les ont pas données et celles reçues sans compte
+     * (WhatsApp, téléphone, sur place) sont comptées à part, « non précisé ».
+     * Aucune donnée individuelle n'est renvoyée, seulement des totaux.
+     *
+     * @param  Collection<int, Appointment>  $current
+     * @return array<string, mixed>
+     */
+    private function audience(Collection $current, Carbon $now): array
+    {
+        $withAccount = $current->whereNotNull('client_id');
+        $clients = $withAccount->pluck('client')->filter()->unique('id');
+
+        $group = function (string $label, Collection $ids) use ($withAccount): array {
+            $visits = $withAccount->whereIn('client_id', $ids);
+            $top = $visits->groupBy('service_id')->sortByDesc(fn (Collection $g) => $g->count())->first();
+
+            return [
+                'label'       => $label,
+                'clients'     => $ids->count(),
+                'visits'      => $visits->count(),
+                'top_service' => $top?->first()->service?->name,
+            ];
+        };
+
+        $byGender = collect(['femme' => 'Femmes', 'homme' => 'Hommes'])
+            ->map(fn (string $label, string $code) => $group($label, $clients->where('gender', $code)->pluck('id')))
+            ->values();
+
+        $ages = $clients->filter(fn ($c) => $c->birth_date !== null)
+            ->mapWithKeys(fn ($c) => [$c->id => (int) floor($c->birth_date->diffInYears($now, true))]);
+        $byAge = collect(self::AGE_GROUPS)
+            ->map(fn (array $g) => $group($g[0], $ages->filter(fn ($age) => $age >= $g[1] && $age <= $g[2])->keys()))
+            ->filter(fn (array $row) => $row['clients'] > 0)
+            ->values();
+
+        $withoutAccount = $current->whereNull('client_id')
+            ->map(fn (Appointment $a) => $a->client_phone ? preg_replace('/\D+/', '', $a->client_phone) : 'a'.$a->id)
+            ->unique()->count();
+
+        return [
+            'clients'            => $clients->count(),
+            'gender'             => $byGender->all(),
+            'gender_unknown'     => $clients->whereNotIn('gender', ['femme', 'homme'])->count(),
+            'age_groups'         => $byAge->all(),
+            'age_unknown'        => $clients->count() - $ages->count(),
+            'average_age'        => $ages->isNotEmpty() ? (int) round($ages->avg()) : null,
+            'clients_without_account' => $withoutAccount,
+        ];
     }
 
     /**

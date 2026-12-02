@@ -229,4 +229,36 @@ class ManagerActivityStatsTest extends TestCase
             ->assertJsonPath('top_clients.1.phone', '+221 77 111 22 33')
             ->assertJsonPath('top_clients.2.visits', 1);
     }
+
+    public function test_audience_groups_clients_by_gender_and_age_without_personal_data(): void
+    {
+        $aida = User::factory()->create(['gender' => 'femme', 'birth_date' => '2000-05-01']);  // 26 ans
+        $fatou = User::factory()->create(['gender' => 'femme', 'birth_date' => '1990-12-01']); // 35 ans
+        $moussa = User::factory()->create(['gender' => 'homme', 'birth_date' => '2004-01-10']); // 22 ans
+        $silent = User::factory()->create(['gender' => null, 'birth_date' => null]);
+
+        $this->done($this->braids, '2026-10-05 10:00', ['client_id' => $aida->id]);
+        $this->done($this->braids, '2026-10-12 10:00', ['client_id' => $aida->id]);
+        $this->done($this->nails, '2026-10-13 10:00', ['client_id' => $fatou->id]);
+        $this->done($this->nails, '2026-10-14 10:00', ['client_id' => $moussa->id]);
+        $this->done($this->nails, '2026-10-15 10:00', ['client_id' => $silent->id]);
+        // Cliente reçue sans compte (WhatsApp) : comptée à part.
+        $this->done($this->braids, '2026-10-16 10:00', ['client_id' => null, 'client_name' => 'Khady', 'client_phone' => '+221 77 000 00 01']);
+        // Hors période : ignorée.
+        $this->done($this->braids, '2026-08-01 10:00', ['client_id' => $moussa->id]);
+
+        $audience = $this->activity()->assertOk()->json('audience');
+
+        $this->assertSame(4, $audience['clients']);
+        $this->assertSame(1, $audience['clients_without_account']);
+        $this->assertSame(['label' => 'Femmes', 'clients' => 2, 'visits' => 3, 'top_service' => 'Tresses longues'], $audience['gender'][0]);
+        $this->assertSame(['label' => 'Hommes', 'clients' => 1, 'visits' => 1, 'top_service' => 'Manucure'], $audience['gender'][1]);
+        $this->assertSame(1, $audience['gender_unknown']);
+        $this->assertSame(['18-24 ans', '25-34 ans', '35-44 ans'], array_column($audience['age_groups'], 'label'));
+        $this->assertSame(1, $audience['age_unknown']);
+        $this->assertSame(28, $audience['average_age']);
+        // Aucune donnée individuelle : ni nom, ni date de naissance.
+        $this->assertStringNotContainsString('2000-05-01', json_encode($audience));
+        $this->assertStringNotContainsString($aida->name, json_encode($audience));
+    }
 }
