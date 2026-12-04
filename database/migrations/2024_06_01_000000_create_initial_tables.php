@@ -12,7 +12,7 @@ return new class extends Migration
 
         Schema::create('salons', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('manager_id')->nullable()->constrained('users')->onDelete('cascade');
+            $table->foreignId('manager_id')->nullable()->constrained('users')->restrictOnDelete();
             $table->string('name');
             $table->string('slug')->unique();
             $table->text('description')->nullable();
@@ -31,7 +31,7 @@ return new class extends Migration
 
         Schema::create('services', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('salon_id')->constrained('salons')->onDelete('cascade');
+            $table->foreignId('salon_id')->constrained('salons')->restrictOnDelete();
             $table->string('name');
             $table->text('description')->nullable();
             $table->decimal('price', 10, 2);
@@ -44,8 +44,8 @@ return new class extends Migration
 
         Schema::create('employees', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('user_id')->constrained('users')->onDelete('cascade');
-            $table->foreignId('salon_id')->constrained('salons')->onDelete('cascade');
+            $table->foreignId('user_id')->constrained('users')->restrictOnDelete();
+            $table->foreignId('salon_id')->constrained('salons')->restrictOnDelete();
             $table->string('name');
             $table->string('phone');
             $table->timestamps();
@@ -53,17 +53,17 @@ return new class extends Migration
 
         Schema::create('employee_service', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('employee_id')->constrained('employees')->onDelete('cascade');
-            $table->foreignId('service_id')->constrained('services')->onDelete('cascade');
+            $table->foreignId('employee_id')->constrained('employees')->restrictOnDelete();
+            $table->foreignId('service_id')->constrained('services')->restrictOnDelete();
             $table->timestamps();
         });
 
         Schema::create('appointments', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('client_id')->constrained('users')->onDelete('cascade');
-            $table->foreignId('salon_id')->constrained('salons')->onDelete('cascade');
-            $table->foreignId('service_id')->constrained('services')->onDelete('cascade');
-            $table->foreignId('employee_id')->nullable()->constrained('employees')->onDelete('set null');
+            $table->foreignId('client_id')->constrained('users')->restrictOnDelete();
+            $table->foreignId('salon_id')->constrained('salons')->restrictOnDelete();
+            $table->foreignId('service_id')->constrained('services')->restrictOnDelete();
+            $table->foreignId('employee_id')->nullable()->constrained('employees')->restrictOnDelete();
             $table->dateTime('scheduled_at');
             $table->integer('duration');
             $table->string('status')->default('pending');
@@ -75,9 +75,9 @@ return new class extends Migration
 
         Schema::create('reviews', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('client_id')->constrained('users')->onDelete('cascade');
-            $table->foreignId('appointment_id')->constrained('appointments')->onDelete('cascade');
-            $table->foreignId('salon_id')->constrained('salons')->onDelete('cascade');
+            $table->foreignId('client_id')->constrained('users')->restrictOnDelete();
+            $table->foreignId('appointment_id')->constrained('appointments')->restrictOnDelete();
+            $table->foreignId('salon_id')->constrained('salons')->restrictOnDelete();
             $table->integer('rating');
             $table->text('comment')->nullable();
             $table->text('manager_response')->nullable();
@@ -87,7 +87,7 @@ return new class extends Migration
 
         Schema::create('salon_closures', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('salon_id')->constrained('salons')->onDelete('cascade');
+            $table->foreignId('salon_id')->constrained('salons')->restrictOnDelete();
             $table->date('closed_date');
             $table->string('reason')->nullable();
             $table->timestamps();
