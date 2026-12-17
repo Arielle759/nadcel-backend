@@ -120,6 +120,12 @@ class ReviewController extends Controller
             return response()->json(['error' => 'This appointment does not belong to you.'], 403);
         }
 
+        // Un gérant peut réserver comme client, mais il ne note pas son propre
+        // salon : les avis restent ceux de clients extérieurs au salon.
+        if ($appointment->salon()->value('manager_id') === auth()->id()) {
+            return response()->json(['error' => 'Vous ne pouvez pas laisser d\'avis sur votre propre salon.'], 403);
+        }
+
         if ($appointment->status !== 'completed') {
             return response()->json(['error' => 'You can only review a completed appointment.'], 422);
         }

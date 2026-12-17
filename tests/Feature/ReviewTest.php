@@ -14,6 +14,7 @@ class ReviewTest extends TestCase
 {
     use RefreshDatabase;
 
+    private User $manager;
     private User $client;
     private Salon $salon;
     private Service $service;
@@ -22,9 +23,9 @@ class ReviewTest extends TestCase
     {
         parent::setUp();
 
-        $manager       = User::factory()->create();
+        $this->manager = User::factory()->create();
         $this->client  = User::factory()->create();
-        $this->salon   = Salon::factory()->for($manager, 'manager')->verified()->create();
+        $this->salon   = Salon::factory()->for($this->manager, 'manager')->verified()->create();
         $this->service = Service::factory()->for($this->salon)->create();
     }
 
@@ -49,6 +50,33 @@ class ReviewTest extends TestCase
                          ]);
 
         $response->assertStatus(201);
+    }
+
+    public function test_manager_cannot_review_own_salon(): void
+    {
+        // Le gérant a réservé en ligne dans son propre salon, comme un client.
+        $appt = $this->makeAppointment('completed', $this->manager);
+
+        $this->actingAs($this->manager, 'api')
+             ->postJson('/api/reviews', ['appointment_id' => $appt->id, 'rating' => 5])
+             ->assertStatus(403);
+
+        $this->assertSame(0, Review::count());
+    }
+
+    public function test_manager_can_review_another_salon(): void
+    {
+        $otherSalon   = Salon::factory()->for(User::factory()->create(), 'manager')->verified()->create();
+        $otherService = Service::factory()->for($otherSalon)->create();
+        $appt = Appointment::factory()->state(['status' => 'completed'])->create([
+            'client_id'  => $this->manager->id,
+            'salon_id'   => $otherSalon->id,
+            'service_id' => $otherService->id,
+        ]);
+
+        $this->actingAs($this->manager, 'api')
+             ->postJson('/api/reviews', ['appointment_id' => $appt->id, 'rating' => 4])
+             ->assertStatus(201);
     }
 
     public function test_client_cannot_review_incomplete_appointment(): void
